@@ -1,0 +1,75 @@
+GMS Signage Single-Location License
+Version 1.0
+
+Copyright (c) 2026 Matthew Groves
+
+Permission is hereby granted, free of charge, to any person or
+organization obtaining a copy of this software and associated
+documentation files (the "Software"), to use, copy, modify, merge,
+publish, and distribute the Software, subject to the following
+conditions:
+
+1. SINGLE-LOCATION USE
+
+The Software may be used free of charge at one physical business
+location per individual or organization, including for commercial
+purposes.
+
+There is no restriction on the number of displays, devices, users,
+or installations at that single physical location.
+
+2. DEVELOPMENT AND TESTING
+
+The Software may be used at additional locations for personal,
+educational, development, demonstration, and testing purposes,
+provided such use does not constitute a production deployment
+at an additional business location.
+
+3. COMMERCIAL LICENSING
+
+A separate paid commercial license must be obtained from the
+copyright holder prior to:
+
+(a) Deploying or operating the Software at more than one physical
+    business location under common ownership or control.
+
+(b) Selling, leasing, licensing, or otherwise providing the Software
+    as part of a commercial digital signage product or service.
+
+(c) Hosting, managing, or operating the Software on behalf of
+    third parties as a paid service.
+
+The single-location limitation applies collectively to all
+entities under common ownership or control. Separate installations,
+accounts, subsidiaries, or modified versions of the Software do
+not circumvent this limitation.
+
+4. REDISTRIBUTION AND MODIFICATION
+
+Redistribution of the Software, with or without modifications,
+is permitted provided that the above copyright notice and this
+license are included in all copies or substantial portions of
+the Software.
+
+All modifications and derivative works containing the Software
+remain subject to the restrictions of this license.
+
+No additional rights may be granted to recipients that conflict
+with the terms of this license.
+
+5. COMMERCIAL LICENSE INQUIRIES
+
+For commercial licensing, contact the copyright holder through:
+
+https://github.com/mgroves/gmsSignage
+
+6. DISCLAIMER OF WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.

@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>GMS Signage</title>
+<style>
+body{margin:0;display:grid;place-content:center;text-align:center;height:100vh;background:#10233a;color:#f2f7ff;font-family:sans-serif}
+b{font-size:28vmin;letter-spacing:-.06em;line-height:1}
+strong{font-size:6vmin;letter-spacing:.5em;padding-left:.5em;color:#51ebbf}
+time{font-size:6vmin;font-variant-numeric:tabular-nums;margin-top:10vmin}
+</style><b>GMS</b><strong>SIGNAGE</strong><time></time>
+<script>
+function clock(){document.querySelector('time').textContent=new Date().toLocaleTimeString()}
+clock();setInterval(clock,1000)
+</script>

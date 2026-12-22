@@ -1,0 +1,3 @@
+URL,Seconds,Start,End,Days,Enabled
+http://127.0.0.1:8787/index.html,3,,,,TRUE
+http://127.0.0.1:8787/square.png,3,,,,TRUE
