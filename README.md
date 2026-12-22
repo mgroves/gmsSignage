@@ -1,8 +1,8 @@
 # GMS Signage
 
-One Pi 5 per TV. Python runs a full-screen WebKitGTK view inside a minimal Sway session on Raspberry Pi OS Lite (64-bit, Bookworm or Trixie). No desktop, separate browser configuration, pip, Google keys or production web server. Use the system Python and run as a normal user. Commands assume you're in the extracted gms-signage directory.
+One Pi 5 per TV. Python runs a full-screen WebKitGTK view inside a minimal Sway session on Raspberry Pi OS Lite (64-bit, Bookworm or Trixie). No desktop, separate browser configuration, pip, Google keys or production web server. Use the system Python and run as a normal user.
 
-## Try it on Windows 11 first
+## Try it on WSL first
 
 Use WSL2 with Ubuntu 24.04 or Debian 13 and WSLg. From a WSL terminal in the extracted folder run
 
@@ -102,7 +102,7 @@ The last readable playlist is stored under ~/.cache/gms-signage, separately per 
 
 With screenshots enabled, snapshots.py saves one PNG per URL on first display and refreshes it on the first successful display at least 30 minutes later. It captures only active slides, after up to two seconds of render time. An outage, HTTP error or 12-second load timeout uses the saved image. Failed URLs retry after about a minute. A slide never seen successfully has no offline copy. Screenshots off disables both PNG capture and playback. The playlist still caches.
 
-A cached clock is frozen. Pages that return HTTP 200 with a login prompt, error message or slow JavaScript may still be captured. Verify the actual menu pages and test unplugging the network before putting this into service.
+Pages that return HTTP 200 with a login prompt, error message or slow JavaScript may still be captured. Verify the actual menu pages and test unplugging the network before putting this into service.
  
 ## Automatic cleanup
 
