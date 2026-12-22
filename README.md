@@ -1,34 +1,48 @@
 # GMS Signage
 
-One Pi 5 per TV. Python runs a full-screen WebKitGTK view inside a minimal Sway session on Raspberry Pi OS Lite (64-bit, Bookworm or Trixie). No desktop, separate browser configuration, pip, Google keys or production web server. Use the system Python and run as a normal user.
+Turn a Raspberry Pi 5 and an HDMI TV into a digital sign. Put web pages and image URLs in a Google Sheet, choose when each slide should appear, and let the Pi play them in order. Edit the sheet from anywhere to change what's on screen.
 
-## Try it on WSL first
+Use one Pi per TV and one spreadsheet per store, with a separate tab for each TV. The player supports JavaScript, portrait and landscape displays, and offline playback from saved screenshots.
 
-Use WSL2 with Ubuntu 24.04 or Debian 13 and WSLg. From a WSL terminal in the extracted folder run
+[Install on a Pi](#install-on-a-raspberry-pi) · [Set up Google Sheets](#set-up-google-sheets) · [Try it on Windows](#try-it-on-windows-with-wsl) · [Troubleshooting](#troubleshooting) · [Publish a release](#publish-a-release)
 
-```sh
-bash install.sh wsl
-bash demo.sh
+## Install on a Raspberry Pi
+
+You'll need a Raspberry Pi 5 running **Raspberry Pi OS Lite, 64-bit** (Bookworm or Trixie), an HDMI display, and internet access for installation and the first playback. Connect the TV before booting.
+
+Run the commands as the user who will run the display. The installer uses `sudo` for packages. The player uses system Python, WebKitGTK and a minimal Sway session. You don't need a desktop, a separate browser, pip, Google API keys or a production web server.
+
+### 1. Download and verify the release
+
+Find the version you want on [GitHub Releases](https://github.com/mgroves/gmsSignage/releases/latest). Use the **gms-signage-vX.Y.Z.tar.gz** asset and its matching **.sha256** file. The example below downloads both. Change only `VERSION` for a different release.
+
+```bash
+cd "$HOME"
+VERSION=v0.0.1
+PACKAGE="gms-signage-${VERSION}"
+BASE="https://github.com/mgroves/gmsSignage/releases/download/${VERSION}"
+
+wget -O "$PACKAGE.tar.gz" "$BASE/$PACKAGE.tar.gz" &&
+wget -O "$PACKAGE.tar.gz.sha256" "$BASE/$PACKAGE.tar.gz.sha256" &&
+sha256sum -c "$PACKAGE.tar.gz.sha256" &&
+tar -xzf "$PACKAGE.tar.gz" &&
+cd "$PACKAGE"
 ```
 
-A local clock and a square image should alternate every three seconds. Escape closes the window. Try `bash demo.sh --rotation left` for an upright portrait preview or add `--no-screenshots` to disable image caching. The demo alone starts a loopback server on port 8787. To test fallback, wait for both Saved messages, close the demo and run the following with the same orientation. Leave the demo server stopped.
+Look for `OK` next to the archive name. If the download or checksum fails, stop and check the version and filenames. Run the remaining commands from the extracted directory.
 
-```sh
-/usr/bin/python3 player.py --windowed --csv demo.csv
+### 2. Install dependencies and configure the TV
+
+```bash
+bash install.sh pi
+nano .env
 ```
 
-If the window doesn't open, check that WSLg is enabled and DISPLAY or WAYLAND_DISPLAY is set. For graphics problems try `WEBKIT_DISABLE_DMABUF_RENDERER=1 bash demo.sh`.
-
-## One Google spreadsheet per store
-
-1. Set General access to Anyone with the link, Viewer. Keep editor access restricted. Every tab must be safe for public viewing. Anyone who can edit can control the TV.
-2. Create one tab per TV. Copy the header from template.csv, or import that CSV and replace the sample URLs. Use literal public web or direct image URLs.
-3. Format Start, End and Days as **Plain text** before entering values. Google's query endpoint can drop mixed date and time values in auto-formatted columns. Use 24-hour times. Enabled can be a checkbox.
-4. Edit the .env created by install.sh in this directory. Paste the ordinary Google Sheets URL or ID and the exact tab name. The tab name controls selection even if the link includes a gid.
+The installer creates `.env` from `.env.example` if it doesn't already exist. [Set up your spreadsheet](#set-up-google-sheets), then enter its URL or ID and the exact tab name for this TV.
 
 ```ini
-GMS_SHEET=https://docs.google.com/spreadsheets/d/REPLACE_ME/edit
-GMS_TAB="Front Counter"
+GMS_SHEET=https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit
+GMS_TAB="DisplayA"
 GMS_ROTATION=normal
 GMS_RESOLUTION=auto
 GMS_SCREENSHOTS=true
@@ -36,74 +50,280 @@ GMS_REFRESH=60
 GMS_TIMEZONE=America/New_York
 ```
 
-Preview the selected sheet in WSL. The first command lists currently eligible slides and reports download errors.
+In nano, press **Ctrl+O**, **Enter**, then **Ctrl+X**. For a second TV in the same store, use the same sheet URL and change `GMS_TAB`.
 
-```sh
+### 3. Check the playlist and test playback
+
+```bash
 /usr/bin/python3 player.py --check
-/usr/bin/python3 player.py --windowed
 ```
 
-## Install on the Pi
+This downloads the playlist and prints the duration and URL of each slide eligible **right now**. It doesn't open a window or test the individual pages. If the list is empty, check the tab name, schedule, time zone and Enabled column.
 
-Copy the directory, including your .env, to the Pi user's home directory. Connect the TV before boot. From the folder on the Pi run
+For a full-screen test, run this from the Pi's **local text console**. You can run the playlist check above over SSH.
 
-```sh
-bash install.sh pi
-/usr/bin/python3 player.py --check
+```bash
+bash pi.sh
+```
+
+Let the display complete a full loop. Check the orientation and image sizing, then press **Ctrl+Alt+Q** to return to the console.
+
+### 4. Start automatically on boot
+
+```bash
 bash autostart.sh
 sudo raspi-config
 ```
 
-In raspi-config select console boot and enable console auto-login for the player user. Menu names vary by OS release. Reboot. Use a dedicated account because anyone at the console has access to that login. The startup script appends a marked block to your Bash login profile, only for tty1. SSH remains available. Keep the install directory in place.
+Choose console boot and enable console auto-login for the display user. Menu names vary by OS release. Use a dedicated account because anyone with physical access to the console can use that login.
 
-For a manual test before enabling startup, run `bash pi.sh` at the Pi's local text console. With auto, the TV uses its preferred HDMI mode at scale 1. Set rotation to **left** if you physically turned the TV counterclockwise. This rotates the output clockwise to compensate. Use **right** for the opposite mount. The session hides the pointer, disables console blanking and launches no idle manager. Check the TV's own power-saving settings too.
+```bash
+sudo reboot
+```
 
-- Ctrl+Alt+Q exits to the console. If the player process quits, the launcher retries in three seconds.
-- Inspect logs over SSH with `journalctl -t gms-signage -f`. To check output mode in Sway use `SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock | head -1) swaymsg -t get_outputs` as the player user.
-- After changing .env, reboot. Sheet edits are picked up automatically.
-- To suspend auto-start, run `touch ~/.stop-gms-signage` and reboot. Remove that file to resume. To uninstall the login hook, run `bash autostart.sh remove` and disable console auto-login in raspi-config.
+The startup script adds a block to the user's Bash login profile for `tty1` only. SSH sessions remain available. **Keep the installation directory in place** because the startup block points to its full path.
+
+## Set up Google Sheets
+
+1. Create a spreadsheet and name one tab per TV, such as `DisplayA` and `DisplayB`.
+2. Under **Share → General access**, choose **Anyone with the link** and **Viewer**. Keep editing restricted to people who should control the displays. Every tab must be safe to share publicly.
+3. Import [template.csv](template.csv) into the tab or copy the six headings below into row 1. Replace sample URLs with your own.
+4. Select the **Start**, **End** and **Days** columns and choose **Format → Number → Plain text** before entering values. This keeps mixed dates, times and timestamps from disappearing during export.
+5. Paste a public URL into each slide row. Use a direct image link for photos. A file-sharing preview link can put the site's toolbar and controls on the TV.
+
+| URL | Seconds | Start | End | Days | Enabled |
+|---|---:|---|---|---|---|
+| https://example.com/menu | 15 | | | | TRUE |
+| https://example.com/lunch.jpg | 10 | 11:00 | 14:00 | Wed,Thu,Fri | TRUE |
+| https://example.com/winter.jpg | 12 | 2027-01-01 | 2027-03-31 | | TRUE |
+| https://example.com/event | 20 | 2027-06-01 13:00 | 2027-06-01 17:00 | | TRUE |
+| https://example.com/special.jpg | 10 | | | Sat,Sun | FALSE |
+
+Use the ordinary Google Sheets URL or spreadsheet ID. The player selects the tab by `GMS_TAB`, even when the URL contains a different `gid`. By default, it checks for changes every 60 seconds. Sheet edits take effect automatically. Restart the player after changing `.env`.
 
 ## Schedule rules
 
-| Column | Meaning |
+A slide plays when **all** of its conditions match. To show a slide during two separate windows, add two rows with the same URL.
+
+| Column | How it works |
 |---|---|
-| URL | Required HTTP or HTTPS link. Blank rows are skipped. |
-| Seconds | Positive whole seconds, default 15. |
-| Start | Inclusive lower bound. Blank means no lower bound. |
-| End | Exclusive time or timestamp. A date alone includes that entire day. Blank means no upper bound. |
-| Days | Full or three-letter English weekday names separated by commas or spaces. Blank means every day. |
-| Enabled | Blank or TRUE plays. FALSE skips. |
+| URL | Required. Use an HTTP or HTTPS link. Rows without a URL are skipped. |
+| Seconds | Positive whole number. Leave blank for 15 seconds. |
+| Start | First eligible date, time or timestamp. Leave blank for no lower limit. |
+| End | Stop at this time or timestamp. A date on its own includes the entire day. Leave blank for no upper limit. |
+| Days | English weekday names or three-letter abbreviations, separated by commas or spaces. Blank means every day. |
+| Enabled | Blank or TRUE plays. FALSE skips the row. Google Sheets checkboxes work here. |
 
-All populated conditions must match. Dates use 2027-01-31, daily times use 13:00, timestamps use 2027-01-31 13:00. Every Pi uses Eastern time by default including DST. Make sure the Pi's clock is correct, especially after losing power offline.
+Use 24-hour times. A **date** such as `2027-01-31` or a **timestamp** such as `2027-01-31 13:00` sets a fixed boundary. A **time** such as `13:00` repeats daily.
 
-- Fri with 22:00 to 02:00 includes the first two hours of Saturday.
-- Start 2027-05-01 and End 14:00 plays before 2 pm every day from May 1 onward. A date or timestamp is a fixed boundary, a time alone repeats daily.
-- Equal daily times, reversed dates, unrecognized weekdays and invalid durations skip the row. Leave times blank for all day. For distinct windows use separate rows.
-- Row order repeats. Changes to the list restart at the first eligible row. Slides load up to two seconds ahead and cut directly when ready. Slow pages can extend the previous slide. An expired slide is removed even if the next page is still loading.
-- With nothing playable the screen reads **No Slides Configured Yet**.
+- **Overnight** — `Fri` with `22:00` to `02:00` runs through 1:59 a.m. Saturday.
+- **Mixed boundaries** — Start `2027-05-01` and End `14:00` plays before 2 p.m. each day from May 1 onward.
+- **All day** — Leave both times blank. Equal daily times, reversed date ranges, unknown weekdays and invalid durations cause the player to skip the row.
 
-## Resolution
+The player loops in row order. A changed playlist restarts at the first eligible row. The next slide starts loading up to two seconds early and appears without a transition. A slow page may extend the previous slide, but an expired slide leaves the screen even if the next one is still loading.
 
-Set GMS_RESOLUTION=1920x1080 or GMS_RESOLUTION=3840x2160 in .env. Enter the physical landscape mode even for portrait. Left and right rotation swap the dimensions automatically. Restart the player after edits. The default auto keeps the TV preferred mode and a small WSL preview (960x540 or 450x800). An explicit size requests that window size in WSL and that HDMI mode on the Pi. Windows may constrain oversized windows. Use a supported TV mode. If Sway rejects it, the player logs a warning and continues. Override for one run with `/usr/bin/python3 player.py --windowed --resolution 1280x720`. Explicit sizes get their own screenshot folders and can fall back to older sizes offline.
+Schedules use `America/New_York` by default, including daylight saving time. Check the Pi's clock after an offline power loss.
 
-## Configuration and offline mode
+## Resolution and rotation
 
-Command line overrides environment, then the selected config file, then defaults. Config files use simple KEY=value lines with optional quotes and whole-line # comments. Use --config path or GMS_CONFIG to select a different file. All names below also work as GMS_ environment keys in uppercase. Use --help for details.
+Set `GMS_ROTATION` to match how you physically mounted the TV, as viewed from the front. Keep the HDMI resolution in landscape order. The player handles the rotation for web pages, images and cached slides.
 
-```sh
-bash pi.sh --sheet 'YOUR_ID' --tab 'TV 2' --rotation left --no-screenshots
-/usr/bin/python3 player.py --config counter.env --windowed --screenshots
-GMS_SCREENSHOTS=false /usr/bin/python3 player.py --windowed --csv demo.csv
+| TV mount | GMS_ROTATION | Display area at 1920×1080 |
+|---|---|---|
+| Landscape | `normal` | 1920×1080 |
+| Turned 90° counterclockwise | `left` | 1080×1920 |
+| Turned 90° clockwise | `right` | 1080×1920 |
+
+For a portrait TV turned counterclockwise, use both settings together.
+
+```ini
+GMS_ROTATION=left
+GMS_RESOLUTION=1920x1080
 ```
 
-Other options include --cache, --refresh, --timezone and --no-windowed. Use --csv for a local file instead of Sheets. Run `/usr/bin/python3 -m unittest` for the standard-library tests.
+The default `auto` uses the TV's preferred HDMI mode at scale 1. To request a specific mode, use a supported size such as `1920x1080` or `3840x2160`. If [Sway](https://github.com/swaywm/sway) rejects the mode, the player logs a warning and keeps the current mode.
 
-The last readable playlist is stored under ~/.cache/gms-signage, separately per sheet and tab. A failed download or missing URL header preserves it. An intentionally empty sheet with headers clears it. A bad individual row is skipped. Preview and TV images use separate directories by orientation.
+Images scale to fit without cropping or stretching. Black bars are expected when the image and screen have different proportions. For a full-screen portrait promotion on a 1080p TV, use a 1080×1920 image.
 
-With screenshots enabled, snapshots.py saves one PNG per URL on first display and refreshes it on the first successful display at least 30 minutes later. It captures only active slides, after up to two seconds of render time. An outage, HTTP error or 12-second load timeout uses the saved image. Failed URLs retry after about a minute. A slide never seen successfully has no offline copy. Screenshots off disables both PNG capture and playback. The playlist still caches.
+## Try it on Windows with WSL
 
-Pages that return HTTP 200 with a login prompt, error message or slow JavaScript may still be captured. Verify the actual menu pages and test unplugging the network before putting this into service.
- 
-## Automatic cleanup
+Use WSL2 with Ubuntu 24.04 or Debian 13, and WSLg. The demo and tests are in the **source code**. Download and extract **Source code (zip)** from [GitHub Releases](https://github.com/mgroves/gmsSignage/releases) or use a Git checkout.
 
-With screenshots enabled, the player checks the current sheet and tab on the first successful refresh, whenever the CSV changes, and daily. When a URL disappears, the player records its hash and the time in removed.json. After 30 days, a successful refresh confirming the URL is still absent allows deletion of its PNGs across preview, TV, rotations and sizes. Reintroducing the URL cancels the countdown. Even disabled or out-of-season rows count as listed. A failed refresh never triggers deletion. The playlist, other tabs and files outside the screenshot naming scheme are left alone. The player recreates missing folders on the next successful write. No cron job or system configuration is needed.
+From a WSL terminal in the source directory, run the following.
+
+```bash
+bash install.sh wsl
+bash demo.sh
+```
+
+The demo shows a a live clock and a square image that alternate every three seconds. Press **Esc** to close the window. The demo starts a local web server on `127.0.0.1:8787` and stops it when you exit.
+
+### Preview your own sheet
+
+Edit `.env` as described in [step 2](#2-install-dependencies-and-configure-the-tv). Launch the player directly to use your spreadsheet.
+
+```bash
+/usr/bin/python3 player.py --check
+/usr/bin/python3 player.py --windowed
+```
+
+With `auto`, previews open at 960×540 in landscape or 450×800 in portrait. An explicit resolution requests a window of that size. Windows may limit oversized windows. To try a 540×960 portrait preview without editing `.env`, run this command.
+
+```bash
+/usr/bin/python3 player.py --windowed --rotation left --resolution 960x540
+```
+
+WSL previews the layout. Check the actual HDMI mode and physical rotation on the Pi.
+
+### Test offline playback
+
+1. Run `bash demo.sh` with screenshots enabled and wait for two `Saved` messages.
+2. Press **Esc** to stop the demo and its server.
+3. Leave the server stopped. Run the player with the same rotation and resolution.
+
+```bash
+/usr/bin/python3 player.py --windowed --csv demo.csv
+```
+
+Both slides should appear from the cache. The clock will be frozen at the time of capture.
+
+## Configuration reference
+
+Command-line arguments take priority over environment variables, followed by the selected config file and then built-in defaults. Config files accept `KEY=value` lines, optional quotes and whole-line `#` comments.
+
+| Setting | Command-line option | Default or purpose |
+|---|---|---|
+| `GMS_SHEET` | `--sheet` | Google Sheets URL or ID |
+| `GMS_TAB` | `--tab` | Exact tab name. Required with a Google Sheet. |
+| `GMS_CSV` | `--csv` | Local CSV as an alternative to Google Sheets |
+| `GMS_REFRESH` | `--refresh` | 60 seconds between playlist checks |
+| `GMS_TIMEZONE` | `--timezone` | `America/New_York` |
+| `GMS_ROTATION` | `--rotation` | `normal`, `left` or `right` |
+| `GMS_RESOLUTION` | `--resolution` | `auto` or `WIDTHxHEIGHT` |
+| `GMS_SCREENSHOTS` | `--screenshots`, `--no-screenshots` | Enabled |
+| `GMS_CACHE` | `--cache` | `~/.cache/gms-signage` |
+| `GMS_WINDOWED` | `--windowed`, `--no-windowed` | Full screen by default |
+| `GMS_CONFIG` | `--config` | Selects the config file, normally `.env` |
+
+For example, to test another TV from the Pi console for one session, run
+
+```bash
+bash pi.sh --sheet 'YOUR_SHEET_ID' --tab 'TV 2' --rotation left --no-screenshots
+```
+
+To preview a different configuration file in WSL or list all available options, run
+
+```bash
+/usr/bin/python3 player.py --config counter.env --windowed
+/usr/bin/python3 player.py --help
+```
+
+## Offline playback and cleanup
+
+The player saves the last readable playlist in `~/.cache/gms-signage/`, separately for each spreadsheet and tab. If the download fails or the URL heading is missing, the player keeps the previous playlist. A valid sheet containing only headings clears the playlist. Invalid individual rows are skipped.
+
+With screenshots enabled, the player saves a PNG the first time a slide displays successfully. It waits up to two seconds for rendering before capture. After 30 minutes, the next successful display refreshes the image. Only slides that have played successfully have an offline copy.
+
+- If a page fails, returns an HTTP error or takes more than 12 seconds to load, the player tries the saved PNG. Failed URLs are retried after about a minute.
+- Previews and TV playback have separate caches. Each rotation and explicit resolution has its own folder. A previous size can be used offline for the same rotation and playback mode.
+- Setting `GMS_SCREENSHOTS=false` disables PNG capture, playback and cleanup. The playlist still caches.
+
+**Before deployment**, let the Pi play a complete loop, disconnect the network and check the display. A page can return HTTP 200 while showing a login prompt, error or loading screen. That screen could become the saved image.
+
+### Automatic cleanup
+
+The player checks for removed URLs after the first successful refresh, when the CSV changes and once a day. It records the first observed removal in `removed.json`. After 30 days, a successful refresh confirming that the URL is still missing allows the player to delete its screenshots across sizes, rotations and playback modes for that playlist.
+
+Adding the URL back cancels the countdown. Disabled and seasonal slides remain protected while listed. Failed refreshes never trigger deletion. Cleanup leaves the playlist, other tabs and unrelated files alone. Missing cache directories are recreated on the next successful write. No cron job is needed.
+
+## Maintenance
+
+Run these commands as the display user. Run scripts from the installed directory.
+
+| Task | Command or shortcut |
+|---|---|
+| View live Pi logs | `journalctl -t gms-signage -f` |
+| Check cached disk usage | `du -sh ~/.cache/gms-signage` |
+| Show the installed release number | `cat VERSION` |
+| Exit to the Pi console | **Ctrl+Alt+Q** |
+| Close a WSL preview | **Esc** |
+| Suspend startup on the next boot | `touch ~/.stop-gms-signage` |
+| Resume startup on the next boot | `rm -f ~/.stop-gms-signage` |
+| Remove the startup hook | `bash autostart.sh remove` |
+
+If the player quits while Sway is running, the launcher retries after three seconds. To remove automatic login too, disable console auto-login in `sudo raspi-config`.
+
+### Upgrade to another release
+
+The startup hook points to a versioned directory. To switch versions, download, verify and extract the new release as in step 1. Keep the old directory until you have tested the new one.
+
+From the **new** directory, set `OLD` to your current installation and run the following commands. These steps assume you use the standard `.env` file.
+
+```bash
+OLD="$HOME/gms-signage-v0.0.1"
+bash install.sh pi &&
+cp "$OLD/.env" .env &&
+/usr/bin/python3 player.py --check &&
+bash "$OLD/autostart.sh" remove &&
+bash autostart.sh
+```
+
+Confirm the expected slides are listed, then run `sudo reboot`. The default cache stays in the display user's home directory.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| **No Slides Configured Yet** | Run `/usr/bin/python3 player.py --check`. Check the URL heading, tab name, sharing, schedule and clock. If rows appear, check the individual pages and logs. |
+| Blank or incorrect screenshot | Open the URL in a private browser window. Check for login prompts, sharing controls or slow JavaScript. |
+| WSL window won't open | Confirm WSLg is running and `DISPLAY` or `WAYLAND_DISPLAY` is set. For rendering problems, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 bash demo.sh`. |
+| Pi boots to a prompt | Check console auto-login, the startup hook, the installation path and whether `~/.stop-gms-signage` exists. |
+| TV goes to sleep | Check the TV's own power settings. The Pi session hides the pointer, disables console blanking and starts no idle manager. |
+
+To inspect the active HDMI output over SSH, sign in as the display user while Sway is running.
+
+```bash
+SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock | head -1) swaymsg -t get_outputs
+```
+
+## Publish a release
+
+These steps are for maintainers working from a Git checkout. The [release workflow](https://github.com/mgroves/gmsSignage/blob/main/.github/workflows/release.yml) runs when you push a tag matching `vMAJOR.MINOR.PATCH`. A push to `main` alone doesn't publish a release.
+
+### 1. Test, commit and push to main
+
+Run the tests from the source directory. Review the staged files before committing. Keep your local `.env` out of Git.
+
+```bash
+/usr/bin/python3 -m unittest
+git add .
+git diff --cached --stat
+git commit -m "Describe your changes"
+git push origin main
+```
+
+### 2. Tag the release
+
+Use an unused version number. For example, starting from `v1.0.0`, use `v1.0.1` for a fix, `v1.1.0` for a backward-compatible feature or `v2.0.0` for a breaking change.
+
+```bash
+git tag v0.0.2
+git push origin v0.0.2
+```
+
+### 3. Verify the build
+
+Check [GitHub Actions](https://github.com/mgroves/gmsSignage/actions) for the **Release GMS Signage** run. It runs the tests, checks shell syntax, packages the Pi files and writes the release tag to `VERSION`. It then publishes the tarball, SHA-256 checksum and release notes on [GitHub Releases](https://github.com/mgroves/gmsSignage/releases).
+
+If no run appears, confirm that the tag reached GitHub and that the tagged commit contains the workflow.
+
+```bash
+git ls-remote --tags origin refs/tags/v0.0.2
+git show v0.0.2:.github/workflows/release.yml
+```
+
+If the tag is missing remotely, push it. If the tagged commit needs a fix, commit the change and use a new version. Never move a published release tag.
+
+## License
+
+See [LICENSE](LICENSE) for the terms that apply to this version.
