@@ -1,0 +1,56 @@
+name: Release GMS Signage
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Test the tagged version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          python3 -m unittest -v test_signage
+          for script in install.sh autostart.sh pi.sh run-player.sh; do
+            bash -n "$script"
+          done
+
+      - name: Package the Raspberry Pi files
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="gms-signage-$GITHUB_REF_NAME"
+          stage=$(mktemp -d)
+          mkdir "$stage/$package"
+          # Explicit list keeps local .env files, caches and test data out.
+          install -m 755 install.sh autostart.sh pi.sh run-player.sh "$stage/$package/"
+          install -m 644 player.py playlist.py snapshots.py sway.conf \
+            .env.example LICENSE README.md template.csv "$stage/$package/"
+          printf '%s\n' "$GITHUB_REF_NAME" > "$stage/$package/VERSION"
+          # Keep shell scripts usable even if committed from Windows with CRLF.
+          sed -i 's/\r$//' "$stage/$package/"*.sh "$stage/$package/.env.example"
+          tar -czf "$package.tar.gz" -C "$stage" "$package"
+          sha256sum "$package.tar.gz" > "$package.tar.gz.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="gms-signage-$GITHUB_REF_NAME.tar.gz"
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" \
+            --verify-tag --title "GMS Signage $GITHUB_REF_NAME" --generate-notes \
+            --notes "For Raspberry Pi OS Lite, download $archive and extract it. In the extracted directory, run **bash install.sh pi**, edit **.env**, then run **bash autostart.sh** and enable console auto-login in **sudo raspi-config**. Reboot to start playback. The demo and development files are in the source archive."
