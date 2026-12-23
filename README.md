@@ -8,9 +8,34 @@ Use one Pi per TV and one spreadsheet per store, with a separate tab for each TV
 
 ## Install on a Raspberry Pi
 
-You'll need a Raspberry Pi 5 running **Raspberry Pi OS Lite, 64-bit** (Bookworm or Trixie), an HDMI display, and internet access for installation and the first playback. Connect the TV before booting.
+### Example setup for one 1080p TV
 
-Run the commands as the user who will run the display. The installer uses `sudo` for packages. The player uses system Python, WebKitGTK and a minimal Sway session. You don't need a desktop, a separate browser, pip, Google API keys or a production web server.
+This setup uses a **Raspberry Pi 5 with 2 GB of RAM** running Raspberry Pi OS Lite (64-bit, Trixie). You can do the entire installation from another computer over SSH. No keyboard or mouse is needed at the TV.
+
+- Raspberry Pi 5 and a suitable USB-C power supply, such as the Raspberry Pi 27W supply
+- microSD card (32 GB, for example) and a card reader for your computer
+- Micro HDMI to HDMI cable and a TV or monitor that supports 1920×1080
+- Wi-Fi or Ethernet with internet access for installation and first playback
+
+### Prepare the microSD card
+
+If your Pi already runs Raspberry Pi OS Lite (64-bit, Bookworm or Trixie) and you can log in, [skip to the download](#1-download-and-verify-the-release).
+
+1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer. Choose **Raspberry Pi 5**, **Raspberry Pi OS Lite (64-bit)** and your microSD card.
+2. In **Customisation**, set a hostname such as `gms-display-a`, create a user such as `signage`, and set a password and time zone. Enter your Wi-Fi details if you're using Wi-Fi.
+3. Enable **SSH** under remote access. Choose password authentication to use the password you just set, or configure your SSH public key.
+4. Double-check the selected card before clicking **Write**. Imager erases the card and formats it for you. Wait for verification to finish.
+5. Insert the card into the powered-off Pi. Connect the TV to **HDMI0** (the micro HDMI port closest to USB-C), connect Ethernet if needed, then plug in power.
+
+### Connect from your computer
+
+Allow a couple of minutes for the first boot. From PowerShell or a terminal on the same network, use the username and hostname you chose in Imager.
+
+```bash
+ssh signage@gms-display-a.local
+```
+
+If the hostname doesn't resolve, use the Pi's IP address from your router in place of `gms-display-a.local`. Once connected, run the installation commands below in that SSH session as the display user.
 
 ### 1. Download and verify the release
 
@@ -38,13 +63,15 @@ bash install.sh pi
 nano .env
 ```
 
+The installer uses `sudo` to install system Python, WebKitGTK and Sway. You don’t need a desktop, a separate browser, pip or Google API keys.
+
 The installer creates `.env` from `.env.example` if it doesn't already exist. [Set up your spreadsheet](#set-up-google-sheets), then enter its URL or ID and the exact tab name for this TV.
 
 ```ini
 GMS_SHEET=https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit
 GMS_TAB="DisplayA"
 GMS_ROTATION=normal
-GMS_RESOLUTION=auto
+GMS_RESOLUTION=1920x1080
 GMS_SCREENSHOTS=true
 GMS_REFRESH=60
 GMS_TIMEZONE=America/New_York
@@ -52,7 +79,7 @@ GMS_TIMEZONE=America/New_York
 
 In nano, press **Ctrl+O**, **Enter**, then **Ctrl+X**. For a second TV in the same store, use the same sheet URL and change `GMS_TAB`.
 
-### 3. Check the playlist and test playback
+### 3. Check the playlist
 
 ```bash
 /usr/bin/python3 player.py --check
@@ -60,7 +87,9 @@ In nano, press **Ctrl+O**, **Enter**, then **Ctrl+X**. For a second TV in the sa
 
 This downloads the playlist and prints the duration and URL of each slide eligible **right now**. It doesn't open a window or test the individual pages. If the list is empty, check the tab name, schedule, time zone and Enabled column.
 
-For a full-screen test, run this from the Pi's **local text console**. You can run the playlist check above over SSH.
+**Using SSH?** Continue to step 4. The Pi will start full-screen playback on the TV after reboot.
+
+If you have a keyboard attached, you can optionally test playback from the Pi's local text console before enabling startup.
 
 ```bash
 bash pi.sh
@@ -82,6 +111,17 @@ sudo reboot
 ```
 
 The startup script adds a block to the user's Bash login profile for `tty1` only. SSH sessions remain available. **Keep the installation directory in place** because the startup block points to its full path.
+
+### 5. Verify playback
+
+After reboot, the TV should cycle through the eligible slides. Reconnect from your computer using the same SSH command, then run these checks on the Pi.
+
+```bash
+journalctl -b -t gms-signage -n 30 --no-pager
+swaymsg -s /run/user/$(id -u)/sway-ipc.*.sock -t get_outputs
+```
+
+Look for `Showing slide` in the logs and `1920x1080` under **Current mode**. With screenshots enabled, a `Saved` entry means the player wrote an offline copy. Let the TV complete one loop to check every slide.
 
 ## Set up Google Sheets
 
@@ -116,9 +156,9 @@ A slide plays when **all** of its conditions match. To show a slide during two s
 
 Use 24-hour times. A **date** such as `2027-01-31` or a **timestamp** such as `2027-01-31 13:00` sets a fixed boundary. A **time** such as `13:00` repeats daily.
 
-- **Overnight** — `Fri` with `22:00` to `02:00` runs through 1:59 a.m. Saturday.
-- **Mixed boundaries** — Start `2027-05-01` and End `14:00` plays before 2 p.m. each day from May 1 onward.
-- **All day** — Leave both times blank. Equal daily times, reversed date ranges, unknown weekdays and invalid durations cause the player to skip the row.
+- **Overnight.** `Fri` with `22:00` to `02:00` runs through 1:59 a.m. Saturday.
+- **Mixed boundaries.** Start `2027-05-01` and End `14:00` plays before 2 p.m. each day from May 1 onward.
+- **All day.** Leave both times blank. Equal daily times, reversed date ranges, unknown weekdays and invalid durations cause the player to skip the row.
 
 The player loops in row order. A changed playlist restarts at the first eligible row. The next slide starts loading up to two seconds early and appears without a transition. A slow page may extend the previous slide, but an expired slide leaves the screen even if the next one is still loading.
 
@@ -156,7 +196,7 @@ bash install.sh wsl
 bash demo.sh
 ```
 
-The demo shows a a live clock and a square image that alternate every three seconds. Press **Esc** to close the window. The demo starts a local web server on `127.0.0.1:8787` and stops it when you exit.
+The demo shows a live clock and a square image that alternate every three seconds. Press **Esc** to close the window. The demo starts a local web server on `127.0.0.1:8787` and stops it when you exit.
 
 ### Preview your own sheet
 
@@ -280,11 +320,7 @@ Confirm the expected slides are listed, then run `sudo reboot`. The default cach
 | Pi boots to a prompt | Check console auto-login, the startup hook, the installation path and whether `~/.stop-gms-signage` exists. |
 | TV goes to sleep | Check the TV's own power settings. The Pi session hides the pointer, disables console blanking and starts no idle manager. |
 
-To inspect the active HDMI output over SSH, sign in as the display user while Sway is running.
-
-```bash
-SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock | head -1) swaymsg -t get_outputs
-```
+For the active HDMI mode and recent startup logs, see [Verify playback](#5-verify-playback).
 
 ## Publish a release
 
