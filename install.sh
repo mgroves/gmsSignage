@@ -9,5 +9,6 @@ case ${1:-} in
 esac
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends python3 python3-gi python3-gi-cairo \
-    gir1.2-gtk-3.0 gir1.2-webkit2-4.1 glib-networking ca-certificates tzdata fonts-dejavu-core "${extra[@]}"
+    gir1.2-gtk-3.0 gir1.2-webkit2-4.1 glib-networking ca-certificates tzdata \
+    fonts-dejavu-core fonts-noto-color-emoji "${extra[@]}"
 if [[ ! -e .env ]]; then cp .env.example .env; fi
