@@ -103,7 +103,7 @@ def fetch(source):
 
 
 # WebKit opens image URLs in a standalone document. Discard its zoom styling.
-STYLE = """(() => {
+PREPARE = """
  const css=document.createElement('style');
  css.textContent='* {cursor:none!important} ::-webkit-scrollbar {display:none}';
  document.documentElement.append(css);
@@ -119,8 +119,28 @@ STYLE = """(() => {
    img.removeAttribute('width'); img.removeAttribute('height');
    img.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain';
  }
+ // A navigation can finish before a JS-rendered menu has any content.
+ const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+ const body = document.body;
+ if (body && document.contentType === 'text/html') {
+   const hasContent = () => body.innerText.trim() ||
+     body.querySelector('img,svg,canvas,video,iframe,object,embed') ||
+     [body, document.documentElement, ...body.children].some(el => {
+       const style = getComputedStyle(el);
+       return style.backgroundImage !== 'none' ||
+         !['rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'].includes(style.backgroundColor);
+     });
+   while (!hasContent()) await new Promise(resolve => setTimeout(resolve, 100));
+ }
+ if (document.fonts) await document.fonts.ready;
+ await Promise.all(Array.from(document.images || [])
+   .filter(img => img.complete && img.naturalWidth)
+   .map(img => img.decode().catch(() => {})));
+ // Cross a browser paint boundary after final layout.
+ await frame();
+ await frame();
  return true;
-})()"""
+"""
 
 
 class Player:
@@ -158,14 +178,18 @@ class Player:
         self.window.connect('destroy', lambda *_: Gtk.main_quit())
         self.window.connect('key-press-event', lambda _, e: Gtk.main_quit() if
                             cfg.windowed and e.keyval == Gdk.KEY_Escape else False)
-        self.stack = Gtk.Stack()
-        self.window.add(self.stack)
+        # A hidden Gtk.Stack child cannot reliably paint. Keep both views
+        # mapped, with the pending page underneath the current page.
+        self.layers = Gtk.Overlay()
+        self.window.add(self.layers)
+        self.layers.add(Gtk.DrawingArea())
         self.message = Gtk.Label()
         self.message.set_justify(Gtk.Justification.CENTER)
         self.message.connect('size-allocate', self.resize_message)
-        self.stack.add(self.message)
+        self.front = self.message
+        self.layers.add_overlay(self.message)
         css = Gtk.CssProvider()
-        css.load_from_data(b'window, stack, label {background:black;color:white;}')
+        css.load_from_data(b'window, overlay, label, image {background:black;color:white;}')
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, 600)
         if cfg.windowed:
             self.window.set_default_size(*preview_size(cfg))
@@ -228,13 +252,17 @@ class Player:
             view.destroy()
 
     def show(self, widget, slide=None):
-        old = self.stack.get_visible_child()
+        old = self.front
         if widget.get_parent() is None:
-            self.stack.add(widget)
+            self.layers.add_overlay(widget)
         widget.show()
-        self.stack.set_visible_child(widget)
-        if old not in (self.message, widget):
-            old.destroy()
+        self.layers.reorder_overlay(widget, -1)
+        self.front = widget
+        if old is not widget:
+            if old is self.message:
+                old.hide()
+            else:
+                old.destroy()
         self.current = slide
         self.until = monotonic() + (slide.seconds if slide else 0)
         if slide:
@@ -273,8 +301,8 @@ class Player:
                 continue
             self.load(s)
             return True
-        if self.current and t >= self.until:
-            self.show(self.message)
+        # All eligible URLs are backing off. The current page can stay
+        # until its schedule ends or a replacement is ready.
         self.retry = t + 0.8
         return True
 
@@ -287,7 +315,8 @@ class Player:
         view.connect('load-failed', lambda v,*_: self.fail(v))
         view.connect('web-process-terminated', lambda v,*_: self.fail(v))
         view.connect('load-changed', self.changed)
-        self.stack.add(view)
+        self.layers.add_overlay(view)
+        self.layers.reorder_overlay(view, 0)
         view.show()
         view.load_uri(s.url)
 
@@ -299,16 +328,30 @@ class Player:
         if not response or not 200 <= response.get_status_code() < 400:
             self.fail(view)
             return
-        view.evaluate_javascript(STYLE, -1, None, None, None, self.ready, None)
+        view.call_async_javascript_function(
+            PREPARE, -1, None, None, None, None, self.ready, None)
 
     def ready(self, view, result, *_):
         if self.pending is not view:
             return
         try:
-            if not view.evaluate_javascript_finish(result).to_boolean():
+            if not view.call_async_javascript_function_finish(result).to_boolean():
                 return self.fail(view)
         except GLib.Error:
             return self.fail(view)
+        # Let GTK finish drawing this mapped widget before changing layers.
+        # The existing load deadline also bounds the wait for a first frame.
+        def drawn(widget, _context):
+            widget.disconnect(handler)
+            GLib.idle_add(self.painted, widget)
+            return False
+
+        handler = view.connect('draw', drawn)
+        view.queue_draw()
+
+    def painted(self, view):
+        if self.pending is not view:
+            return
         self.staged = True
         if monotonic() >= self.until:
             self.reveal()
@@ -323,7 +366,7 @@ class Player:
         self.show(view, s)
         if self.shots:
             def capture():
-                if self.stack.get_visible_child() is view:
+                if self.front is view:
                     self.shots.capture(view, s.url)
                     if s.seconds > 1800:
                         GLib.timeout_add_seconds(1801, capture)
@@ -338,8 +381,9 @@ class Player:
                 self.failed[s.url] = monotonic() + 60
                 self.pos -= 1
                 return True
-        elif self.stack.get_visible_child() is view and self.current:
+        elif self.front is view and self.current:
             s = self.current
+            self.show(self.message)
         else:
             return True
         logging.warning('Slide unavailable, trying cache')
@@ -357,6 +401,9 @@ class Player:
         return max((p for p in candidates if p.exists()), key=lambda p: p.stat().st_mtime, default=path)
 
     def fallback(self, s):
+        if self.current and self.current.url == s.url and self.current.active(self.now()):
+            # A failed refresh should not replace a working menu with a PNG.
+            return False
         if not self.shots or not s.active(self.now()):
             return False
         path = self.cached_path(s.url)
