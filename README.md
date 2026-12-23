@@ -43,7 +43,7 @@ Find the version you want on [GitHub Releases](https://github.com/mgroves/gmsSig
 
 ```bash
 cd "$HOME"
-VERSION=v0.0.1
+VERSION=v0.0.3
 PACKAGE="gms-signage-${VERSION}"
 BASE="https://github.com/mgroves/gmsSignage/releases/download/${VERSION}"
 
@@ -100,7 +100,7 @@ Let the display complete a full loop. Check the orientation and image sizing, th
 ### 4. Start automatically on boot
 
 ```bash
-bash autostart.sh
+bash update.sh --init .
 sudo raspi-config
 ```
 
@@ -110,7 +110,7 @@ Choose console boot and enable console auto-login for the display user. Menu nam
 sudo reboot
 ```
 
-The startup script adds a block to the user's Bash login profile for `tty1` only. SSH sessions remain available. **Keep the installation directory in place** because the startup block points to its full path.
+The startup script adds a block to the user's Bash login profile for `tty1` only. SSH sessions remain available. The initializer copies the installed release into `~/gms-signage/releases/` and makes `~/gms-signage/current` point to it. Keep `~/gms-signage` in place. **Edit `~/gms-signage/.env` from now on.** The original download folder is separate. See [updating a Pi](#updating-a-pi) for subsequent releases.
 
 ### 5. Verify playback
 
@@ -278,37 +278,48 @@ Adding the URL back cancels the countdown. Disabled and seasonal slides remain p
 
 ## Maintenance
 
-Run these commands as the display user. Run scripts from the installed directory.
+Run these commands as the display user. Run player scripts from `~/gms-signage/current` and the updater from `~/gms-signage`.
 
 | Task | Command or shortcut |
 |---|---|
 | View live Pi logs | `journalctl -t gms-signage -f` |
 | Check cached disk usage | `du -sh ~/.cache/gms-signage` |
-| Show the installed release number | `cat VERSION` |
+| Show the installed release number | `cat ~/gms-signage/current/VERSION` |
 | Exit to the Pi console | **Ctrl+Alt+Q** |
 | Close a WSL preview | **Esc** |
-| Suspend startup on the next boot | `touch ~/.stop-gms-signage` |
-| Resume startup on the next boot | `rm -f ~/.stop-gms-signage` |
-| Remove the startup hook | `bash autostart.sh remove` |
+| Disable startup | `bash ~/gms-signage/update.sh --disable-autostart` |
+| Enable startup | `bash ~/gms-signage/update.sh --enable-autostart` |
+
+These commands remove or restore the GMS Signage block in the Bash login profile. They take effect at the next local console login or reboot and leave the current display running. Enabling startup also clears an existing `~/.stop-gms-signage` pause file. Neither command changes the Pi's console auto-login setting.
 
 If the player quits while Sway is running, the launcher retries after three seconds. To remove automatic login too, disable console auto-login in `sudo raspi-config`.
 
-### Upgrade to another release
+### Updating a Pi
 
-The startup hook points to a versioned directory. To switch versions, download, verify and extract the new release as in step 1. Keep the old directory until you have tested the new one.
+Updates are manual. Publishing a release leaves running displays alone. Connect over SSH as the display user and run one of these commands.
 
-From the **new** directory, set `OLD` to your current installation and run the following commands. These steps assume you use the standard `.env` file.
+| Task | Command |
+|---|---|
+| Compare the selected version to the latest stable GitHub release | `bash ~/gms-signage/update.sh --check` |
+| Install the latest stable release | `bash ~/gms-signage/update.sh` |
+| Select a specific version | `bash ~/gms-signage/update.sh v0.0.3` |
+| Switch back to the previous local release | `bash ~/gms-signage/update.sh --rollback` |
+
+The updater downloads new releases from `mgroves/gmsSignage`, verifies the SHA-256 checksum and version, checks script syntax and runs the installer if it changed. Enter your sudo password if prompted for packages. Run the updater itself as the display user. It changes the `current` link only after preparation succeeds and requests a restart of the managed display session. Expect a brief interruption. If no managed session is available, run `sudo reboot` to activate the selection.
+
+Verify the [display and logs](#5-verify-playback) after switching. The updater does not check the physical screen. If playback fails, run the rollback command above. Rollback works offline and changes the application version only. It leaves system packages, the shared `~/gms-signage/.env` and the cache untouched. Earlier versions stay in `~/gms-signage/releases/`. The launcher and updater at `~/gms-signage/update.sh` stay independent of the selected release.
+
+#### One-time setup for v0.0.1 or v0.0.2
+
+Skip this if you already ran `--init`. To keep the original version as a rollback option, download and extract v0.0.3 or later using [step 1](#1-download-and-verify-the-release). From that newly extracted folder run the following, substituting your existing installation path for `OLD`.
 
 ```bash
 OLD="$HOME/gms-signage-v0.0.1"
-bash install.sh pi &&
-cp "$OLD/.env" .env &&
-/usr/bin/python3 player.py --check &&
-bash "$OLD/autostart.sh" remove &&
-bash autostart.sh
+bash update.sh --init "$OLD" &&
+bash "$HOME/gms-signage/update.sh" v0.0.3
 ```
 
-Confirm the expected slides are listed, then run `sudo reboot`. The default cache stays in the display user's home directory.
+The initializer copies the old release and its .env, keeps the original directory, backs up the Bash profile if present, and replaces the old GMS startup block. An existing `~/gms-signage` directory prevents initialization. If you use a local CSV or other custom files, copy those separately and use absolute paths in the shared configuration. After the update succeeds, reboot once to start the managed launcher. Future releases use the shorter commands above.
 
 ## Troubleshooting
 
@@ -317,7 +328,7 @@ Confirm the expected slides are listed, then run `sudo reboot`. The default cach
 | **No Slides Configured Yet** | Run `/usr/bin/python3 player.py --check`. Check the URL heading, tab name, sharing, schedule and clock. If rows appear, check the individual pages and logs. |
 | Blank or incorrect screenshot | Open the URL in a private browser window. Check for login prompts, sharing controls or slow JavaScript. |
 | WSL window won't open | Confirm WSLg is running and `DISPLAY` or `WAYLAND_DISPLAY` is set. For rendering problems, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 bash demo.sh`. |
-| Pi boots to a prompt | Check console auto-login, the startup hook, the installation path and whether `~/.stop-gms-signage` exists. |
+| Pi boots to a prompt | Check console auto-login, the installation path and whether `~/.stop-gms-signage` exists. Run `bash ~/gms-signage/update.sh --enable-autostart` and reboot to restore startup. |
 | TV goes to sleep | Check the TV's own power settings. The Pi session hides the pointer, disables console blanking and starts no idle manager. |
 
 For the active HDMI mode and recent startup logs, see [Verify playback](#5-verify-playback).
@@ -343,8 +354,8 @@ git push origin main
 Use an unused version number. For example, starting from `v1.0.0`, use `v1.0.1` for a fix, `v1.1.0` for a backward-compatible feature or `v2.0.0` for a breaking change.
 
 ```bash
-git tag v0.0.2
-git push origin v0.0.2
+git tag v0.0.4
+git push origin v0.0.4
 ```
 
 ### 3. Verify the build
@@ -354,8 +365,8 @@ Check [GitHub Actions](https://github.com/mgroves/gmsSignage/actions) for the **
 If no run appears, confirm that the tag reached GitHub and that the tagged commit contains the workflow.
 
 ```bash
-git ls-remote --tags origin refs/tags/v0.0.2
-git show v0.0.2:.github/workflows/release.yml
+git ls-remote --tags origin refs/tags/v0.0.4
+git show v0.0.4:.github/workflows/release.yml
 ```
 
 If the tag is missing remotely, push it. If the tagged commit needs a fix, commit the change and use a new version. Never move a published release tag.

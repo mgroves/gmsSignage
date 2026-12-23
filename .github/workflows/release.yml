@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           python3 -m unittest -v test_signage
-          for script in install.sh autostart.sh pi.sh run-player.sh; do
+          for script in install.sh pi.sh run-player.sh update.sh; do
             bash -n "$script"
           done
 
@@ -35,7 +35,7 @@ jobs:
           stage=$(mktemp -d)
           mkdir "$stage/$package"
           # Explicit list keeps local .env files, caches and test data out.
-          install -m 755 install.sh autostart.sh pi.sh run-player.sh "$stage/$package/"
+          install -m 755 install.sh pi.sh run-player.sh update.sh "$stage/$package/"
           install -m 644 player.py playlist.py snapshots.py sway.conf \
             .env.example LICENSE README.md template.csv "$stage/$package/"
           printf '%s\n' "$GITHUB_REF_NAME" > "$stage/$package/VERSION"
@@ -53,4 +53,4 @@ jobs:
           archive="gms-signage-$GITHUB_REF_NAME.tar.gz"
           gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" \
             --verify-tag --title "GMS Signage $GITHUB_REF_NAME" --generate-notes \
-            --notes "For Raspberry Pi OS Lite, download $archive and extract it. In the extracted directory, run **bash install.sh pi**, edit **.env**, then run **bash autostart.sh** and enable console auto-login in **sudo raspi-config**. Reboot to start playback. The demo and development files are in the source archive."
+            --notes "For Raspberry Pi OS Lite, download $archive and extract it. In the extracted directory, run **bash install.sh pi**, edit **.env**, then run **bash update.sh --init .** and enable console auto-login in **sudo raspi-config**. Reboot to start playback. The demo and development files are in the source archive."
