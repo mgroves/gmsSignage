@@ -51,6 +51,27 @@ jobs:
         run: |
           set -euo pipefail
           archive="gms-signage-$GITHUB_REF_NAME.tar.gz"
+          readme="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md"
+          notes=$(cat <<EOF
+          ### New installation
+
+          For Raspberry Pi OS Lite (64-bit), download and extract \`$archive\`. From the extracted directory:
+
+          1. Run \`bash install.sh pi\`.
+          2. Edit \`.env\` with your Google Sheets and display settings.
+          3. Run \`bash update.sh --init .\`.
+          4. Enable console auto-login in \`sudo raspi-config\`.
+          5. Reboot to start playback.
+
+          ### Existing installations
+
+          If you already use the updater, run \`bash ~/gms-signage/update.sh $GITHUB_REF_NAME\` as the display user.
+
+          See [Updating a Pi]($readme#updating-a-pi) for instructions on refreshing the standalone updater or migrating from v0.0.1 or v0.0.2.
+
+          The demo and development files are in the source code archives.
+          EOF
+          )
           gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" \
             --verify-tag --title "GMS Signage $GITHUB_REF_NAME" --generate-notes \
-            --notes "For Raspberry Pi OS Lite, download $archive and extract it. In the extracted directory, run **bash install.sh pi**, edit **.env**, then run **bash update.sh --init .** and enable console auto-login in **sudo raspi-config**. Reboot to start playback. The demo and development files are in the source archive."
+            --notes "$notes"
