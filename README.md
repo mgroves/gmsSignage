@@ -1,10 +1,10 @@
-# GMS Signage
-
 [![Tests](https://github.com/mgroves/gmsSignage/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/mgroves/gmsSignage/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/mgroves/gmsSignage?label=release)](https://github.com/mgroves/gmsSignage/releases/latest)
 [![Python 3.11 to 3.13](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)](#running-tests)
 [![Raspberry Pi 5](https://img.shields.io/badge/Raspberry%20Pi-5-A22846?logo=raspberrypi&logoColor=white)](#install-on-a-raspberry-pi)
 [![Custom license](https://img.shields.io/badge/license-custom-555555)](LICENSE)
+
+# GMS Signage
 
 Turn a Raspberry Pi 5 and an HDMI TV into a digital sign. Put web pages and image URLs in a Google Sheet, choose when each slide should appear, and let the Pi play them in order. Edit the sheet from anywhere to change what's on screen.
 
@@ -139,7 +139,7 @@ Press **Ctrl+Alt+Q** to deliberately return to the console. Reconnecting a cable
 
 ## Raspberry Pi 5 test results
 
-The overnight test used a 2 GB Pi 5, Raspberry Pi OS Lite (64-bit, Trixie), 1920×1080 at 60 Hz and a single web menu set to reload every five seconds. The player ran with software rendering. These are observations from one display.
+An overnight test used a 2 GB Pi 5, Raspberry Pi OS Lite (64-bit, Trixie), 1920×1080 at 60 Hz and a single web menu set to reload every five seconds:
 
 | v0.0.4 overnight test | Result |
 |---|---:|
@@ -150,7 +150,7 @@ The overnight test used a 2 GB Pi 5, Raspberry Pi OS Lite (64-bit, Trixie), 1920
 | Total system RAM used across samples | 472–552 MiB |
 | Maximum swap used across samples | 0 MiB |
 
-Separate v0.0.5 tests covered startup without HDMI, both ports, monitor power cycling, Wi-Fi loss and recovery, offline boot, and switching to v0.0.4 and back without rebooting. Portrait playback produced 1080×1920 screenshots. Check the rotation on your own mount. The overnight figures cover 1080p landscape only.
+Separate v0.0.5 tests covered startup without HDMI, both ports, monitor power cycling, Wi-Fi loss and recovery, offline boot, and switching to v0.0.4 and back without rebooting.
 
 ## Set up Google Sheets
 
@@ -244,18 +244,6 @@ With `auto`, previews open at 960×540 in landscape or 450×800 in portrait. An 
 
 WSL previews the layout. Check the actual HDMI mode and physical rotation on the Pi.
 
-### Test offline playback
-
-1. Run `bash demo.sh` with screenshots enabled and wait for two `Saved` messages.
-2. Press **Esc** to stop the demo and its server.
-3. Leave the server stopped. Run the player with the same rotation and resolution.
-
-```bash
-/usr/bin/python3 player.py --windowed --csv demo.csv
-```
-
-Both slides should appear from the cache. The clock will be frozen at the time of capture.
-
 ## Configuration reference
 
 Command-line arguments take priority over environment variables, followed by the selected config file and then built-in defaults. Config files accept `KEY=value` lines, optional quotes and whole-line `#` comments.
@@ -297,12 +285,6 @@ With screenshots enabled, the player saves a PNG the first time a slide displays
 - Previews and TV playback have separate caches. Each rotation and explicit resolution has its own folder. A previous size can be used offline for the same rotation and playback mode.
 - Setting `GMS_SCREENSHOTS=false` disables PNG capture, playback and cleanup. The playlist still caches.
 
-**Before deployment**, let the Pi play a complete loop, disconnect the network and check the display. A page can return HTTP 200 while showing a login prompt, error or loading screen. That screen could become the saved image.
-
-### Check offline recovery on the Pi
-
-Use two different slides and let each play online with screenshots enabled. Check for PNGs in the TV cache for this tab and rotation. During a network outage, look for `Using cached PNG` in the logs and verify that both slides still alternate. On an offline boot the Pi needs a previously cached playlist, matching images and a correct clock. After reconnection, allow a playlist refresh and a slide change for live playback to resume.
-
 ### Automatic cleanup
 
 The player checks for removed URLs after the first successful refresh, when the CSV changes and once a day. It records the first observed removal in `removed.json`. After 30 days, a successful refresh confirming that the URL is still missing allows the player to delete its screenshots across sizes, rotations and playback modes for that playlist.
@@ -329,7 +311,7 @@ If the player quits while Sway is running, the launcher retries after three seco
 
 ### Updating a Pi
 
-Updates are manual. Publishing a release leaves running displays alone. Connect over SSH as the display user and run one of these commands.
+Connect over SSH as the display user and run one of these commands.
 
 | Task | Command |
 |---|---|
@@ -342,32 +324,7 @@ The updater downloads new releases from `mgroves/gmsSignage`, verifies the SHA-2
 
 Verify the [display and logs](#5-verify-playback) after switching. The updater does not check the physical screen. If playback fails, run the rollback command above. Rollback works offline and changes the application version only. It leaves system packages, the shared `~/gms-signage/.env` and the cache untouched. Earlier versions stay in `~/gms-signage/releases/`. The launcher and updater at `~/gms-signage/update.sh` stay independent of the selected release.
 
-#### Refresh the updater on an existing managed Pi
-
-Existing installations keep a separate copy of `update.sh`. For the quieter downloads and restart checks, first select v0.0.6 with your existing updater. It may still print the old IPC warning. Verify that the new release is selected before replacing the standalone script. Run as the display user.
-
-```bash
-cd "$HOME/gms-signage" &&
-bash ./update.sh v0.0.6 &&
-test "$(cat current/VERSION)" = v0.0.6 &&
-bash -n current/update.sh &&
-install -m 700 current/update.sh update.sh.new &&
-mv -f update.sh.new update.sh
-```
-
 This replaces the updater in one rename. Keep the existing login hook and shared configuration. New installations initialized with v0.0.6 already have the revised updater.
-
-#### One-time setup for v0.0.1 or v0.0.2
-
-Skip this if you already ran `--init`. To keep the original version as a rollback option, download and extract v0.0.6 or later using [step 1](#1-download-and-verify-the-release). From that newly extracted folder run the following, substituting your existing installation path for `OLD`.
-
-```bash
-OLD="$HOME/gms-signage-v0.0.1"
-bash update.sh --init "$OLD" &&
-bash "$HOME/gms-signage/update.sh" v0.0.6
-```
-
-The initializer copies the old release and its .env, keeps the original directory, backs up the Bash profile if present, and replaces the old GMS startup block. An existing `~/gms-signage` directory prevents initialization. If you use a local CSV or other custom files, copy those separately and use absolute paths in the shared configuration. After the update succeeds, reboot once to start the managed launcher. Future releases use the shorter commands above.
 
 ## Troubleshooting
 
@@ -382,21 +339,6 @@ The initializer copies the old release and its .env, keeps the original director
 | TV goes to sleep | Check the TV's own power settings. The Pi session hides the pointer, disables console blanking and starts no idle manager. |
 
 For the active HDMI mode and recent startup logs, see [Verify playback](#5-verify-playback).
-
-## Running tests
-
-The [Tests workflow](https://github.com/mgroves/gmsSignage/actions/workflows/tests.yml) runs on branch pushes and pull requests. You can also start it manually under **Actions → Tests → Run workflow**. The badge above shows the status of `main`.
-
-From a Git checkout on Linux or WSL, run the same checks locally with Python 3.11, 3.12 or 3.13 and Bash:
-
-```bash
-python3 -m unittest discover -v
-(for script in ./*.sh; do
-    bash -n "$script" || exit 1
-done)
-```
-
-The unit tests run without a TV or desktop. CI checks Bash syntax once and runs the Python suite on all three versions. Check HDMI recovery, rotation and actual playback on a Pi before deployment.
 
 ## Publish a release
 
