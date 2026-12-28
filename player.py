@@ -198,6 +198,21 @@ class Player:
         self.window.show_all()
         self.window.get_window().set_cursor(Gdk.Cursor.new_for_display(
             self.window.get_display(), Gdk.CursorType.BLANK_CURSOR))
+        # Keep the two browser widgets for the lifetime of the window.
+        self.views = (WebKit2.WebView(), WebKit2.WebView())
+        self.generation = 0
+        self.started = False
+        self.draw_handler = None
+        self.capture_timer = None
+        for view in self.views:
+            view.set_is_muted(True)
+            # Signage never navigates back to a previous document.
+            view.get_settings().set_enable_page_cache(False)
+            view.connect('load-failed', self.load_failed)
+            view.connect('web-process-terminated', self.terminated)
+            view.connect('load-changed', self.changed)
+            self.layers.add_overlay(view)
+            self.layers.reorder_overlay(view, 0)
         self.refresh()
         GLib.timeout_add(150, self.tick)
 
@@ -246,12 +261,26 @@ class Player:
         self.offline = offline
         GLib.timeout_add_seconds(self.cfg.refresh, self.refresh)
 
+    def reset_stage(self):
+        self.generation += 1
+        self.staged = False
+        if self.draw_handler is not None:
+            self.pending.disconnect(self.draw_handler)
+            self.draw_handler = None
+
     def cancel(self):
-        if self.pending:
+        if self.pending is not None:
+            self.reset_stage()
             view, self.pending = self.pending, None
-            view.destroy()
+            self.started = False
+            view.hide()
+            if view.is_loading():
+                view.stop_loading()
 
     def show(self, widget, slide=None):
+        if self.capture_timer is not None:
+            GLib.source_remove(self.capture_timer)
+            self.capture_timer = None
         old = self.front
         if widget.get_parent() is None:
             self.layers.add_overlay(widget)
@@ -259,7 +288,7 @@ class Player:
         self.layers.reorder_overlay(widget, -1)
         self.front = widget
         if old is not widget:
-            if old is self.message:
+            if old is self.message or old in self.views:
                 old.hide()
             else:
                 old.destroy()
@@ -307,32 +336,46 @@ class Player:
         return True
 
     def load(self, s):
-        self.staged = False
+        self.reset_stage()
         self.next_slide = s
         self.deadline = monotonic() + 12
-        view = self.pending = WebKit2.WebView()
-        view.set_is_muted(True)
-        view.connect('load-failed', lambda v,*_: self.fail(v))
-        view.connect('web-process-terminated', lambda v,*_: self.fail(v))
-        view.connect('load-changed', self.changed)
-        self.layers.add_overlay(view)
+        view = self.pending = next(v for v in self.views if v is not self.front)
+        self.started = False
         self.layers.reorder_overlay(view, 0)
         view.show()
         view.load_uri(s.url)
 
+    def load_failed(self, view, event, uri, error):
+        # Stop/cancel can emit failure and FINISHED for an obsolete load.
+        if view is self.pending and self.started:
+            logging.warning('WebKit load failed (code %s)', error.code)
+            self.fail(view)
+        return True
+
+    def terminated(self, view, reason):
+        logging.warning('WebKit process terminated: %s', reason)
+        self.fail(view)
+
     def changed(self, view, event):
-        if self.pending is not view or event != WebKit2.LoadEvent.FINISHED:
+        if self.pending is not view:
             return
+        if event == WebKit2.LoadEvent.STARTED:
+            self.reset_stage()
+            self.started = True
+            return
+        if event != WebKit2.LoadEvent.FINISHED or not self.started:
+            return
+        self.started = False
         resource = view.get_main_resource()
         response = resource.get_response() if resource else None
         if not response or not 200 <= response.get_status_code() < 400:
             self.fail(view)
             return
         view.call_async_javascript_function(
-            PREPARE, -1, None, None, None, None, self.ready, None)
+            PREPARE, -1, None, None, None, None, self.ready, self.generation)
 
-    def ready(self, view, result, *_):
-        if self.pending is not view:
+    def ready(self, view, result, generation):
+        if self.pending is not view or generation != self.generation:
             return
         try:
             if not view.call_async_javascript_function_finish(result).to_boolean():
@@ -343,14 +386,15 @@ class Player:
         # The existing load deadline also bounds the wait for a first frame.
         def drawn(widget, _context):
             widget.disconnect(handler)
-            GLib.idle_add(self.painted, widget)
+            self.draw_handler = None
+            GLib.idle_add(self.painted, widget, generation)
             return False
 
-        handler = view.connect('draw', drawn)
+        self.draw_handler = handler = view.connect('draw', drawn)
         view.queue_draw()
 
-    def painted(self, view):
-        if self.pending is not view:
+    def painted(self, view, generation):
+        if self.pending is not view or generation != self.generation:
             return
         self.staged = True
         if monotonic() >= self.until:
@@ -366,17 +410,18 @@ class Player:
         self.show(view, s)
         if self.shots:
             def capture():
-                if self.front is view:
+                self.capture_timer = None
+                if self.front is view and self.current is s:
                     self.shots.capture(view, s.url)
                     if s.seconds > 1800:
-                        GLib.timeout_add_seconds(1801, capture)
-            GLib.timeout_add(min(2000, s.seconds*600), capture)
+                        self.capture_timer = GLib.timeout_add_seconds(1801, capture)
+                return False
+            self.capture_timer = GLib.timeout_add(min(2000, s.seconds*600), capture)
 
     def fail(self, view):
         if self.pending is view:
             s = self.next_slide
-            self.pending = None
-            GLib.idle_add(view.destroy)
+            self.cancel()
             if monotonic() < self.until:
                 self.failed[s.url] = monotonic() + 60
                 self.pos -= 1
