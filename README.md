@@ -1,14 +1,14 @@
-[![Tests](https://github.com/mgroves/gmsSignage/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/mgroves/gmsSignage/actions/workflows/tests.yml)
-[![Latest release](https://img.shields.io/github/v/release/mgroves/gmsSignage?label=release)](https://github.com/mgroves/gmsSignage/releases/latest)
-[![Python 3.11 to 3.13](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)](#running-tests)
-[![Raspberry Pi 5](https://img.shields.io/badge/Raspberry%20Pi-5-A22846?logo=raspberrypi&logoColor=white)](#install-on-a-raspberry-pi)
-[![Custom license](https://img.shields.io/badge/license-custom-555555)](LICENSE)
-
 # GMS Signage
 
 Turn a Raspberry Pi 5 and an HDMI TV into a digital sign. Put web pages and image URLs in a Google Sheet, choose when each slide should appear, and let the Pi play them in order. Edit the sheet from anywhere to change what's on screen.
 
 Use one Pi per TV and one spreadsheet per store, with a separate tab for each TV. The player supports JavaScript, portrait and landscape displays, and offline playback from saved screenshots.
+
+[![Tests](https://github.com/mgroves/gmsSignage/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/mgroves/gmsSignage/actions/workflows/tests.yml)
+[![Latest release](https://img.shields.io/github/v/release/mgroves/gmsSignage?label=release)](https://github.com/mgroves/gmsSignage/releases/latest)
+[![Python 3.11 to 3.13](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)](#running-tests)
+[![Raspberry Pi 5](https://img.shields.io/badge/Raspberry%20Pi-5-A22846?logo=raspberrypi&logoColor=white)](#install-on-a-raspberry-pi)
+[![Custom license](https://img.shields.io/badge/license-custom-555555)](LICENSE)
 
 [Install on a Pi](#install-on-a-raspberry-pi) · [Set up Google Sheets](#set-up-google-sheets) · [Try it on Windows](#try-it-on-windows-with-wsl) · [Troubleshooting](#troubleshooting) · [Publish a release](#publish-a-release)
 
