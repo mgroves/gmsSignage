@@ -152,7 +152,8 @@ if [[ ! -d $dest ]]; then
     echo "Downloading $target"
     (
         cd "$stage"
-        wget -nv --timeout=45 --tries=2 "$base/$archive" "$base/$archive.sha256"
+        wget -q --timeout=45 --tries=2 "$base/$archive" "$base/$archive.sha256" ||
+            die "Download failed for $target (wget status $?). Check connectivity and release assets."
         read -r hash name < "$archive.sha256"
         [[ $name == "$archive" && $hash =~ ^[a-f0-9]{64}$ ]] || die 'Invalid checksum file.'
         printf '%s  %s\n' "$hash" "$archive" | sha256sum -c -
@@ -180,15 +181,41 @@ ln -s "$dest" "$stage/current"
 mv -Tf "$stage/previous" previous
 mv -Tf "$stage/current" current
 echo "Selected $target. Rollback version: $current"
-# Only exit the Sway instance started by our managed tty1 launcher.
-for sock in "/run/user/$(id -u)"/sway-ipc.*.sock; do
-    [[ -S $sock ]] || continue
-    pid=${sock%.sock}; pid=${pid##*.}
-    [[ $pid =~ ^[0-9]+$ ]] || continue
-    if grep -Fzxq "GMS_MANAGED_ROOT=$root" "/proc/$pid/environ" 2>/dev/null &&
-       swaymsg -s "$sock" exit; then
-        echo "Requested signage restart. Verify with journalctl -t gms-signage -f"
-        exit 0
+# The old Sway socket can close before the exit reply arrives. Look for
+# the selected release's managed session before reporting a restart.
+managed_sway() {
+    local sock=$1 pid
+    pid=${sock%.sock}
+    pid=${pid##*.}
+    [[ -S $sock && $pid =~ ^[0-9]+$ ]] &&
+        grep -Fzxq "GMS_MANAGED_ROOT=$root" "/proc/$pid/environ" 2>/dev/null &&
+        grep -Fzxq "GMS_HOME=$root/releases/$2" "/proc/$pid/environ" 2>/dev/null
+}
+
+runtime="/run/user/$(id -u)"
+old_socket=
+for sock in "$runtime"/sway-ipc.*.sock; do
+    if managed_sway "$sock" "$current"; then
+        old_socket=$sock
+        # The HDMI watcher can also have noticed the release switch.
+        timeout 3s swaymsg -s "$sock" exit >/dev/null 2>&1 || :
+        break
     fi
 done
-echo 'No managed session restarted. Reboot to start the selected version.'
+
+for ((attempt=0; attempt<16; attempt++)); do
+    for sock in "$runtime"/sway-ipc.*.sock; do
+        if managed_sway "$sock" "$target" &&
+           timeout 1s swaymsg -s "$sock" -t get_version >/dev/null 2>&1; then
+            echo "Sway is running for $target. Check the TV for playback."
+            exit 0
+        fi
+    done
+    sleep 0.5
+done
+if [[ -n $old_socket ]] && managed_sway "$old_socket" "$current"; then
+    echo "The previous Sway session is still active. Reboot to start $target." >&2
+    exit 1
+fi
+echo "No active Sway session confirmed for $target. Check HDMI and the launcher log:"
+echo 'journalctl -b -t gms-signage -n 20 --no-pager'

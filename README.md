@@ -25,7 +25,7 @@ If your Pi already runs Raspberry Pi OS Lite (64-bit, Bookworm or Trixie) and yo
 2. In **Customisation**, set a hostname such as `gms-display-a`, create a user such as `signage`, and set a password and time zone. Enter your Wi-Fi details if you're using Wi-Fi.
 3. Enable **SSH** under remote access. Choose password authentication to use the password you just set, or configure your SSH public key.
 4. Double-check the selected card before clicking **Write**. Imager erases the card and formats it for you. Wait for verification to finish.
-5. Insert the card into the powered-off Pi. Connect the TV to **HDMI0** (the micro HDMI port closest to USB-C), connect Ethernet if needed, then plug in power.
+5. Insert the card into the powered-off Pi. Connect the TV to either micro HDMI port, connect Ethernet if needed, then plug in power.
 
 ### Connect from your computer
 
@@ -43,12 +43,12 @@ Find the version you want on [GitHub Releases](https://github.com/mgroves/gmsSig
 
 ```bash
 cd "$HOME"
-VERSION=v0.0.3
+VERSION=v0.0.6
 PACKAGE="gms-signage-${VERSION}"
 BASE="https://github.com/mgroves/gmsSignage/releases/download/${VERSION}"
 
-wget -O "$PACKAGE.tar.gz" "$BASE/$PACKAGE.tar.gz" &&
-wget -O "$PACKAGE.tar.gz.sha256" "$BASE/$PACKAGE.tar.gz.sha256" &&
+wget -q -O "$PACKAGE.tar.gz" "$BASE/$PACKAGE.tar.gz" &&
+wget -q -O "$PACKAGE.tar.gz.sha256" "$BASE/$PACKAGE.tar.gz.sha256" &&
 sha256sum -c "$PACKAGE.tar.gz.sha256" &&
 tar -xzf "$PACKAGE.tar.gz" &&
 cd "$PACKAGE"
@@ -122,6 +122,29 @@ swaymsg -s /run/user/$(id -u)/sway-ipc.*.sock -t get_outputs
 ```
 
 Look for `Showing slide` in the logs and `1920x1080` under **Current mode**. With screenshots enabled, a `Saved` entry means the player wrote an offline copy. Let the TV complete one loop to check every slide.
+
+### HDMI recovery
+
+The Pi checks both micro HDMI ports every two seconds. If it boots without a display, the launcher waits and logs `Waiting for an HDMI display.` Connect one TV to either port to start playback.
+
+When the Pi detects a disconnection or a port change, it closes the graphical session. Once it detects a display again, it starts a new session and reapplies resolution and rotation. The playlist starts at the first eligible slide. A TV that keeps its HDMI connection active in standby can leave the player running the whole time.
+
+Press **Ctrl+Alt+Q** to deliberately return to the console. Reconnecting a cable after that won't restart playback. Reboot to resume automatic startup.
+
+## Raspberry Pi 5 test results
+
+An overnight test used a 2 GB Pi 5, Raspberry Pi OS Lite (64-bit, Trixie), 1920×1080 at 60 Hz and a single web menu set to reload every five seconds:
+
+| v0.0.4 overnight test | Result |
+|---|---:|
+| Pi uptime at check-in | 13 h 32 min |
+| Logged slide displays | 9,525 |
+| Player PID changes across 811 one-minute samples | 0 |
+| Maximum WebKit web processes sampled | 2 |
+| Total system RAM used across samples | 472–552 MiB |
+| Maximum swap used across samples | 0 MiB |
+
+Separate v0.0.5 tests covered startup without HDMI, both ports, monitor power cycling, Wi-Fi loss and recovery, offline boot, and switching to v0.0.4 and back without rebooting.
 
 ## Set up Google Sheets
 
@@ -215,18 +238,6 @@ With `auto`, previews open at 960×540 in landscape or 450×800 in portrait. An 
 
 WSL previews the layout. Check the actual HDMI mode and physical rotation on the Pi.
 
-### Test offline playback
-
-1. Run `bash demo.sh` with screenshots enabled and wait for two `Saved` messages.
-2. Press **Esc** to stop the demo and its server.
-3. Leave the server stopped. Run the player with the same rotation and resolution.
-
-```bash
-/usr/bin/python3 player.py --windowed --csv demo.csv
-```
-
-Both slides should appear from the cache. The clock will be frozen at the time of capture.
-
 ## Configuration reference
 
 Command-line arguments take priority over environment variables, followed by the selected config file and then built-in defaults. Config files accept `KEY=value` lines, optional quotes and whole-line `#` comments.
@@ -268,8 +279,6 @@ With screenshots enabled, the player saves a PNG the first time a slide displays
 - Previews and TV playback have separate caches. Each rotation and explicit resolution has its own folder. A previous size can be used offline for the same rotation and playback mode.
 - Setting `GMS_SCREENSHOTS=false` disables PNG capture, playback and cleanup. The playlist still caches.
 
-**Before deployment**, let the Pi play a complete loop, disconnect the network and check the display. A page can return HTTP 200 while showing a login prompt, error or loading screen. That screen could become the saved image.
-
 ### Automatic cleanup
 
 The player checks for removed URLs after the first successful refresh, when the CSV changes and once a day. It records the first observed removal in `removed.json`. After 30 days, a successful refresh confirming that the URL is still missing allows the player to delete its screenshots across sizes, rotations and playback modes for that playlist.
@@ -296,30 +305,20 @@ If the player quits while Sway is running, the launcher retries after three seco
 
 ### Updating a Pi
 
-Updates are manual. Publishing a release leaves running displays alone. Connect over SSH as the display user and run one of these commands.
+Connect over SSH as the display user and run one of these commands.
 
 | Task | Command |
 |---|---|
 | Compare the selected version to the latest stable GitHub release | `bash ~/gms-signage/update.sh --check` |
 | Install the latest stable release | `bash ~/gms-signage/update.sh` |
-| Select a specific version | `bash ~/gms-signage/update.sh v0.0.3` |
+| Select a specific version | `bash ~/gms-signage/update.sh v0.0.6` |
 | Switch back to the previous local release | `bash ~/gms-signage/update.sh --rollback` |
 
-The updater downloads new releases from `mgroves/gmsSignage`, verifies the SHA-256 checksum and version, checks script syntax and runs the installer if it changed. Enter your sudo password if prompted for packages. Run the updater itself as the display user. It changes the `current` link only after preparation succeeds and requests a restart of the managed display session. Expect a brief interruption. If no managed session is available, run `sudo reboot` to activate the selection.
+The updater downloads new releases from `mgroves/gmsSignage`, verifies the SHA-256 checksum and version, checks script syntax and runs the installer if it changed. Enter your sudo password if prompted for packages. Run the updater itself as the display user. It changes the `current` link only after preparation succeeds and requests a restart of the managed display session. Expect a brief interruption. The updater checks for a responsive Sway session belonging to the selected release. If it cannot confirm one, check HDMI and the log before rebooting. When no TV is connected, waiting is expected.
 
 Verify the [display and logs](#5-verify-playback) after switching. The updater does not check the physical screen. If playback fails, run the rollback command above. Rollback works offline and changes the application version only. It leaves system packages, the shared `~/gms-signage/.env` and the cache untouched. Earlier versions stay in `~/gms-signage/releases/`. The launcher and updater at `~/gms-signage/update.sh` stay independent of the selected release.
 
-#### One-time setup for v0.0.1 or v0.0.2
-
-Skip this if you already ran `--init`. To keep the original version as a rollback option, download and extract v0.0.3 or later using [step 1](#1-download-and-verify-the-release). From that newly extracted folder run the following, substituting your existing installation path for `OLD`.
-
-```bash
-OLD="$HOME/gms-signage-v0.0.1"
-bash update.sh --init "$OLD" &&
-bash "$HOME/gms-signage/update.sh" v0.0.3
-```
-
-The initializer copies the old release and its .env, keeps the original directory, backs up the Bash profile if present, and replaces the old GMS startup block. An existing `~/gms-signage` directory prevents initialization. If you use a local CSV or other custom files, copy those separately and use absolute paths in the shared configuration. After the update succeeds, reboot once to start the managed launcher. Future releases use the shorter commands above.
+This replaces the updater in one rename. Keep the existing login hook and shared configuration. New installations initialized with v0.0.6 already have the revised updater.
 
 ## Troubleshooting
 
@@ -328,6 +327,8 @@ The initializer copies the old release and its .env, keeps the original director
 | **No Slides Configured Yet** | Run `/usr/bin/python3 player.py --check`. Check the URL heading, tab name, sharing, schedule and clock. If rows appear, check the individual pages and logs. |
 | Blank or incorrect screenshot | Open the URL in a private browser window. Check for login prompts, sharing controls or slow JavaScript. |
 | WSL window won't open | Confirm WSLg is running and `DISPLAY` or `WAYLAND_DISPLAY` is set. For rendering problems, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 bash demo.sh`. |
+| Waiting for an HDMI display | Check the cable and input. Run `cat /sys/class/drm/card*-HDMI-A-*/status` and look for `connected`. |
+| Broken pipe during a display change | GTK can report this when Sway closes. Check the surrounding HDMI, keyboard or update messages. For unexpected exits check the player status and signal. |
 | Pi boots to a prompt | Check console auto-login, the installation path and whether `~/.stop-gms-signage` exists. Run `bash ~/gms-signage/update.sh --enable-autostart` and reboot to restore startup. |
 | TV goes to sleep | Check the TV's own power settings. The Pi session hides the pointer, disables console blanking and starts no idle manager. |
 
@@ -354,8 +355,8 @@ git push origin main
 Use an unused version number. For example, starting from `v1.0.0`, use `v1.0.1` for a fix, `v1.1.0` for a backward-compatible feature or `v2.0.0` for a breaking change.
 
 ```bash
-git tag v0.0.4
-git push origin v0.0.4
+git tag v0.0.7
+git push origin v0.0.7
 ```
 
 ### 3. Verify the build
@@ -365,8 +366,8 @@ Check [GitHub Actions](https://github.com/mgroves/gmsSignage/actions) for the **
 If no run appears, confirm that the tag reached GitHub and that the tagged commit contains the workflow.
 
 ```bash
-git ls-remote --tags origin refs/tags/v0.0.4
-git show v0.0.4:.github/workflows/release.yml
+git ls-remote --tags origin refs/tags/v0.0.7
+git show v0.0.7:.github/workflows/release.yml
 ```
 
 If the tag is missing remotely, push it. If the tagged commit needs a fix, commit the change and use a new version. Never move a published release tag.

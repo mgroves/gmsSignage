@@ -28,10 +28,21 @@ log() {
 # Sway supplies its own IPC socket to this child. Never exit another session.
 if [[ ${1:-} == --watch-hdmi ]]; then
     while [[ -S "$SWAYSOCK" && -d "$GMS_SESSION_DIR" ]]; do
-        if release_changed || [[ $(hdmi_output) != "$GMS_HDMI" ]]; then
-            log "Display or release changed. Restarting the signage session."
-            swaymsg -s "$SWAYSOCK" exit >/dev/null && exit 0
+        if release_changed; then
+            reason="Release changed"
+        elif [[ $(hdmi_output) != "$GMS_HDMI" ]]; then
+            reason="HDMI disconnected or switched"
+        else
+            sleep 2
+            continue
         fi
+        log "$reason. Ending this display session."
+        touch "$GMS_SESSION_DIR/stop-${SWAYSOCK##*/}"
+        if swaymsg -s "$SWAYSOCK" exit >/dev/null 2>&1 || [[ ! -S $SWAYSOCK ]]; then
+            exit 0
+        fi
+        rm -f "$GMS_SESSION_DIR/stop-${SWAYSOCK##*/}"
+        log "Sway did not confirm shutdown. Rechecking HDMI."
         sleep 2
     done
     exit 0
@@ -64,7 +75,13 @@ while ! release_changed; do
     status=0
     dbus-run-session -- sway -c "$GMS_HOME/sway.conf" || status=$?
     # A deliberate Ctrl+Alt+Q exits to the console, even with HDMI connected.
-    if [[ -e "$GMS_SESSION_DIR/quit" ]] || release_changed; then exit 0; fi
-    log "Sway exited with status $status. Rechecking HDMI in 3s."
+    if [[ -e "$GMS_SESSION_DIR/quit" ]]; then
+        log "Playback stopped from the keyboard."
+        exit 0
+    elif release_changed; then
+        log "Switching to the selected release."
+        exit 0
+    fi
+    log "Display session ended (Sway status $status). Rechecking HDMI in 3s."
     sleep 3
 done
